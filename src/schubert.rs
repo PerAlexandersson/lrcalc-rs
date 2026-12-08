@@ -15,8 +15,11 @@ pub enum SchubertError {
     ArithmeticOverflow,
 }
 
+/// Expands the Schubert polynomial of a valid one-line permutation.
+///
+/// Invalid permutations and negative variable counts return `InvalidInput`.
 pub fn trans_polynomial(w: &[i32], vars: i32) -> Result<LinearCombination, SchubertError> {
-    if vars < 0 {
+    if vars < 0 || !valid_permutation(w) {
         return Err(SchubertError::InvalidInput);
     }
     let mut permutation = w.to_vec();
@@ -514,6 +517,31 @@ mod tests {
             terms(trans_polynomial(&[2, 3, 1], 0).unwrap()),
             vec![(vec![1, 1], 1)]
         );
+    }
+
+    #[test]
+    fn transition_rejects_invalid_permutations() {
+        let invalid: &[&[i32]] = &[
+            &[1, 1],
+            &[2, 2],
+            &[0],
+            &[-1],
+            &[2],
+            &[1, 3],
+            &[i32::MIN],
+            &[i32::MAX],
+        ];
+        for &permutation in invalid {
+            assert_eq!(
+                trans_polynomial(permutation, 0),
+                Err(SchubertError::InvalidInput)
+            );
+        }
+        assert_eq!(
+            trans_polynomial(&[1, 2], -1),
+            Err(SchubertError::InvalidInput)
+        );
+        assert_eq!(terms(trans_polynomial(&[], 0).unwrap()), vec![(vec![0], 1)]);
     }
 
     #[test]
