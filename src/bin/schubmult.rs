@@ -12,6 +12,9 @@ fn main() {
         Err(message) => {
             eprintln!("{program}: {message}");
             eprintln!("usage: {program} [-m] [-s] [-r rank] perm1 - perm2");
+            eprintln!(
+                "  -r rank keeps only terms in S_rank; inputs outside S_rank give an empty product"
+            );
             std::process::exit(2);
         }
     }
