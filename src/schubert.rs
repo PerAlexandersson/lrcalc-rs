@@ -45,6 +45,14 @@ pub fn monk_product(
     Ok(out)
 }
 
+/// Multiply a polynomial (exponent vector to coefficient) by the Schubert
+/// polynomial `S_perm` and expand in Schubert polynomials.
+///
+/// `rank == 0` means no truncation. With `rank > 0`, Monk steps never create
+/// a permutation outside `S_rank`, but `perm` itself is not checked against
+/// `S_rank`: an input outside it is carried along (for example
+/// `1 * S_1423` with rank 3 returns `S_1423`). This matches upstream
+/// `schublib.c`.
 pub fn multiply_poly_schubert(
     poly: &LinearCombination,
     perm: &[i32],
@@ -71,6 +79,15 @@ pub fn multiply_poly_schubert(
     Ok(out)
 }
 
+/// Expand the product `S_w1 * S_w2` of two Schubert polynomials in Schubert
+/// polynomials. Permutations are one-line notation, one-indexed.
+///
+/// `rank == 0` means no truncation. With `rank > 0`, only the terms indexed by
+/// permutations in `S_rank` are kept, and an input permutation that is not in
+/// `S_rank` (its last non-fixed point is beyond `rank`) gives an **empty**
+/// product, exactly as upstream `schublib.c` and `schubmult -r` do. An empty
+/// result therefore does not distinguish "no terms in `S_rank`" from an input
+/// outside `S_rank`; use [`multiply_schubert_checked`] to reject such inputs.
 pub fn multiply_schubert(
     w1: &[i32],
     w2: &[i32],
@@ -100,6 +117,24 @@ pub fn multiply_schubert(
 
     let poly = trans_polynomial(&left, 0)?;
     multiply_poly_schubert(&poly, &right, rank)
+}
+
+/// [`multiply_schubert`], but with `rank > 0` an input permutation outside
+/// `S_rank` is an error ([`SchubertError::InvalidInput`]) instead of an empty
+/// product. With `rank == 0` it is identical to [`multiply_schubert`].
+/// This is a Rust-only API; the C ABI and `schubmult` keep upstream behaviour.
+pub fn multiply_schubert_checked(
+    w1: &[i32],
+    w2: &[i32],
+    rank: i32,
+) -> Result<LinearCombination, SchubertError> {
+    if rank > 0 {
+        let rank = usize::try_from(rank).map_err(|_| SchubertError::ArithmeticOverflow)?;
+        if perm_group(w1) > rank || perm_group(w2) > rank {
+            return Err(SchubertError::InvalidInput);
+        }
+    }
+    multiply_schubert(w1, w2, rank)
 }
 
 pub fn multiply_schubert_strings(
@@ -580,5 +615,42 @@ mod tests {
         let mixed = multiply_schubert_strings(&[0, 2, 1, 0, 2, 1], &[1, 0, 2, 1, 0, 2]).unwrap();
         assert_eq!(mixed.len(), 5);
         assert_eq!(abs_coeff_sum(&mixed), 6);
+    }
+
+    #[test]
+    fn inputs_outside_s_rank_give_empty_products_unless_checked() {
+        // S_1423 * 1 = S_1423, but 1423 is not in S_3 (lrcalc-rs #3).
+        assert!(multiply_schubert(&[1, 4, 2, 3], &[1], 3)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            multiply_schubert_checked(&[1, 4, 2, 3], &[1], 3),
+            Err(SchubertError::InvalidInput)
+        );
+        assert_eq!(
+            multiply_schubert_checked(&[1], &[1, 4, 2, 3], 3),
+            Err(SchubertError::InvalidInput)
+        );
+        // multiply_poly_schubert does not check perm against S_rank.
+        let one = LinearCombination::from([(vec![], 1)]);
+        assert_eq!(
+            terms(multiply_poly_schubert(&one, &[1, 4, 2, 3], 3).unwrap()),
+            vec![(vec![1, 4, 2, 3], 1)]
+        );
+        // Inside S_rank, and with rank 0, the checked variant agrees.
+        for (w1, w2, rank) in [
+            (&[2, 1][..], &[2, 1][..], 3),
+            (&[1, 4, 2, 3], &[1], 0),
+            (&[1, 4, 2, 3], &[2, 1], 4),
+        ] {
+            assert_eq!(
+                multiply_schubert_checked(w1, w2, rank),
+                multiply_schubert(w1, w2, rank)
+            );
+        }
+        assert_eq!(
+            terms(multiply_schubert_checked(&[1, 4, 2, 3], &[1], 4).unwrap()),
+            vec![(vec![1, 4, 2, 3], 1)]
+        );
     }
 }
