@@ -541,10 +541,7 @@ mod tests {
             trans_polynomial(&[1, 2], -1),
             Err(SchubertError::InvalidInput)
         );
-        assert_eq!(
-            terms(trans_polynomial(&[], 0).unwrap()),
-            vec![(vec![0], 1)]
-        );
+        assert_eq!(terms(trans_polynomial(&[], 0).unwrap()), vec![(vec![0], 1)]);
     }
 
     #[test]
