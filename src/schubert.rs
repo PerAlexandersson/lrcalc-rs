@@ -144,11 +144,16 @@ pub fn valid_permutation(w: &[i32]) -> bool {
     true
 }
 
+/// Returns whether both words have valid colors and identical content.
+///
+/// Invalid words are incompatible, including when both conversions fail.
 pub fn strings_are_compatible(str1: &[i32], str2: &[i32]) -> bool {
     if str1.len() != str2.len() {
         return false;
     }
-    string_dimension_vector(str1) == string_dimension_vector(str2)
+    let left = string_dimension_vector(str1);
+    let right = string_dimension_vector(str2);
+    left.is_some() && left == right
 }
 
 fn trans_recursive(w: &mut Vec<i32>, mut vars: usize) -> Result<LinearCombination, SchubertError> {
@@ -565,6 +570,31 @@ mod tests {
         assert!(permutation_to_string(&[i32::MIN], &[1]).is_none());
         assert!(!twice_sum_exceeds_rank(i32::MAX, i32::MAX, i32::MAX));
         let _ = twice_sum_exceeds_rank(i32::MAX, i32::MAX, i32::MIN);
+    }
+
+    #[test]
+    fn string_compatibility_checks_valid_contents() {
+        assert!(strings_are_compatible(&[], &[]));
+        assert!(strings_are_compatible(&[0, 1], &[1, 0]));
+        assert!(strings_are_compatible(&[0, 2, 0], &[2, 0, 0]));
+        assert!(!strings_are_compatible(&[0, 0, 2], &[0, 2, 2]));
+        assert!(!strings_are_compatible(&[0], &[0, 0]));
+    }
+
+    #[test]
+    fn string_compatibility_rejects_invalid_colors() {
+        let invalid_colors = [-1, -2, i32::MIN, MAX_STRING_CLASSES as i32, i32::MAX];
+        for left in invalid_colors {
+            for right in invalid_colors {
+                assert!(!strings_are_compatible(&[left], &[right]));
+            }
+            assert!(!strings_are_compatible(&[left], &[0]));
+            assert!(!strings_are_compatible(&[0], &[left]));
+            assert_eq!(
+                multiply_schubert_strings(&[left], &[left]),
+                Err(SchubertError::InvalidInput)
+            );
+        }
     }
 
     #[test]
