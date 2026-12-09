@@ -147,7 +147,11 @@ fn run(args: Args) -> Result<(), String> {
         if !valid_permutation(&args.right) {
             return Err("perm2 not a valid permutation".to_string());
         }
-        multiply_schubert(&args.left, &args.right, args.rank).map_err(format_schubert_error)?
+        match multiply_schubert(&args.left, &args.right, args.rank) {
+            // Valid permutations outside S_rank: upstream prints an empty product.
+            Err(SchubertError::InvalidInput) if args.rank > 0 => LinearCombination::new(),
+            result => result.map_err(format_schubert_error)?,
+        }
     };
 
     if args.maple {
