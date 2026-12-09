@@ -1,4 +1,16 @@
-# lrcalc-rs 0.1.0-rc.1
+# lrcalc-rs 0.1.0-rc.2
+
+## Changes since 0.1.0-rc.1
+
+- `schubert::multiply_schubert(w1, w2, rank)` with `rank > 0` now returns
+  `Err(SchubertError::InvalidInput)` when an input permutation is outside
+  `S_rank`, instead of a silently empty product (#3, #5). An empty result
+  now always means that no term of the product lies in `S_rank`. The C ABI
+  `mult_schubert` and `schubmult -r` keep upstream's empty product.
+- Documented rank truncation for `multiply_schubert` and
+  `multiply_poly_schubert` (#4).
+
+## 0.1.0-rc.1
 
 First release candidate for the Rust implementation of lrcalc, with the
 `lrcalc` and `schubmult` commands and shared/static C-compatible libraries.
