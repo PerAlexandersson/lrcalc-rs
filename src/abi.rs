@@ -5,7 +5,7 @@
 use crate::lrcoef::{lrcoef_i64, optim_coef as native_optim_coef, OptimizedCoef};
 use crate::schubert::{
     monk_product, multiply_poly_schubert, multiply_schubert, multiply_schubert_strings,
-    trans_polynomial, LinearCombination,
+    permutation_in_rank, trans_polynomial, valid_permutation, LinearCombination,
 };
 use crate::schur::{
     fusion_reduce_values, optimize_skew_shape, schur_coproduct_expansion, schur_product_expansion,
@@ -3976,6 +3976,14 @@ pub unsafe extern "C" fn mult_schubert(
     }
     let left = unsafe { ivector_values(w1) };
     let right = unsafe { ivector_values(w2) };
+    // Upstream returns an empty product for valid inputs outside S_rank;
+    // the Rust API rejects them.
+    if valid_permutation(left)
+        && valid_permutation(right)
+        && (!permutation_in_rank(left, rank) || !permutation_in_rank(right, rank))
+    {
+        return unsafe { ivlc_from_i32_terms(&LinearCombination::new()) };
+    }
     let terms = match multiply_schubert(left, right, rank) {
         Ok(terms) => terms,
         Err(_) => return ptr::null_mut(),
@@ -5141,6 +5149,21 @@ mod tests {
             let product = mult_schubert(left, right, 0);
             assert!(!product.is_null());
             assert_eq!(collect_lc_trimmed(product), vec![(vec![3, 1, 2], 1)]);
+
+            ivlc_free_all(product);
+            iv_free(right);
+            iv_free(left);
+        }
+    }
+
+    #[test]
+    fn schubert_abi_keeps_upstream_empty_product_outside_rank() {
+        unsafe {
+            let left = vector_from_values(&[1, 4, 2, 3]);
+            let right = vector_from_values(&[1]);
+            let product = mult_schubert(left, right, 3);
+            assert!(!product.is_null());
+            assert_eq!(ivlc_card(product), 0);
 
             ivlc_free_all(product);
             iv_free(right);

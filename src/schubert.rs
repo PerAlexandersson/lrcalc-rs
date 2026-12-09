@@ -84,16 +84,20 @@ pub fn multiply_poly_schubert(
 ///
 /// `rank == 0` means no truncation. With `rank > 0`, only the terms indexed by
 /// permutations in `S_rank` are kept, and an input permutation that is not in
-/// `S_rank` (its last non-fixed point is beyond `rank`) gives an **empty**
-/// product, exactly as upstream `schublib.c` and `schubmult -r` do. An empty
-/// result therefore does not distinguish "no terms in `S_rank`" from an input
-/// outside `S_rank`; use [`multiply_schubert_checked`] to reject such inputs.
+/// `S_rank` (its last non-fixed point is beyond `rank`) is an error
+/// ([`SchubertError::InvalidInput`]), so an empty result always means that no
+/// term of the product lies in `S_rank`. (Upstream `schublib.c` returns an
+/// empty product for such inputs; the C ABI `mult_schubert` and `schubmult -r`
+/// keep that behaviour.)
 pub fn multiply_schubert(
     w1: &[i32],
     w2: &[i32],
     rank: i32,
 ) -> Result<LinearCombination, SchubertError> {
     if rank < 0 || !valid_permutation(w1) || !valid_permutation(w2) {
+        return Err(SchubertError::InvalidInput);
+    }
+    if !permutation_in_rank(w1, rank) || !permutation_in_rank(w2, rank) {
         return Err(SchubertError::InvalidInput);
     }
     let mut left = w1.to_vec();
@@ -119,22 +123,10 @@ pub fn multiply_schubert(
     multiply_poly_schubert(&poly, &right, rank)
 }
 
-/// [`multiply_schubert`], but with `rank > 0` an input permutation outside
-/// `S_rank` is an error ([`SchubertError::InvalidInput`]) instead of an empty
-/// product. With `rank == 0` it is identical to [`multiply_schubert`].
-/// This is a Rust-only API; the C ABI and `schubmult` keep upstream behaviour.
-pub fn multiply_schubert_checked(
-    w1: &[i32],
-    w2: &[i32],
-    rank: i32,
-) -> Result<LinearCombination, SchubertError> {
-    if rank > 0 {
-        let rank = usize::try_from(rank).map_err(|_| SchubertError::ArithmeticOverflow)?;
-        if perm_group(w1) > rank || perm_group(w2) > rank {
-            return Err(SchubertError::InvalidInput);
-        }
-    }
-    multiply_schubert(w1, w2, rank)
+/// Whether `w` lies in `S_rank`, i.e. its last non-fixed point is at most
+/// `rank`. Every permutation lies in `S_0` (no truncation).
+pub(crate) fn permutation_in_rank(w: &[i32], rank: i32) -> bool {
+    rank <= 0 || usize::try_from(rank).is_ok_and(|rank| perm_group(w) <= rank)
 }
 
 pub fn multiply_schubert_strings(
@@ -618,38 +610,31 @@ mod tests {
     }
 
     #[test]
-    fn inputs_outside_s_rank_give_empty_products_unless_checked() {
+    fn inputs_outside_s_rank_are_rejected() {
         // S_1423 * 1 = S_1423, but 1423 is not in S_3 (lrcalc-rs #3).
-        assert!(multiply_schubert(&[1, 4, 2, 3], &[1], 3)
-            .unwrap()
-            .is_empty());
         assert_eq!(
-            multiply_schubert_checked(&[1, 4, 2, 3], &[1], 3),
+            multiply_schubert(&[1, 4, 2, 3], &[1], 3),
             Err(SchubertError::InvalidInput)
         );
         assert_eq!(
-            multiply_schubert_checked(&[1], &[1, 4, 2, 3], 3),
+            multiply_schubert(&[1], &[1, 4, 2, 3], 3),
             Err(SchubertError::InvalidInput)
         );
+        assert_eq!(
+            terms(multiply_schubert(&[1, 4, 2, 3], &[1], 4).unwrap()),
+            vec![(vec![1, 4, 2, 3], 1)]
+        );
+        assert_eq!(
+            terms(multiply_schubert(&[1, 4, 2, 3], &[1], 0).unwrap()),
+            vec![(vec![1, 4, 2, 3], 1)]
+        );
+        // Trailing fixed points do not matter: 2134 lies in S_2.
+        assert!(permutation_in_rank(&[2, 1, 3, 4], 2));
+        assert!(!permutation_in_rank(&[1, 4, 2, 3], 3));
         // multiply_poly_schubert does not check perm against S_rank.
         let one = LinearCombination::from([(vec![], 1)]);
         assert_eq!(
             terms(multiply_poly_schubert(&one, &[1, 4, 2, 3], 3).unwrap()),
-            vec![(vec![1, 4, 2, 3], 1)]
-        );
-        // Inside S_rank, and with rank 0, the checked variant agrees.
-        for (w1, w2, rank) in [
-            (&[2, 1][..], &[2, 1][..], 3),
-            (&[1, 4, 2, 3], &[1], 0),
-            (&[1, 4, 2, 3], &[2, 1], 4),
-        ] {
-            assert_eq!(
-                multiply_schubert_checked(w1, w2, rank),
-                multiply_schubert(w1, w2, rank)
-            );
-        }
-        assert_eq!(
-            terms(multiply_schubert_checked(&[1, 4, 2, 3], &[1], 4).unwrap()),
             vec![(vec![1, 4, 2, 3], 1)]
         );
     }
